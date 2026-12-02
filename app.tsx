@@ -1,7 +1,7 @@
 import { definePluginApp } from '@get-bb/plugin-sdk/app';
 
 function GrokIcon({ className }: { className?: string }) {
-  return <span aria-hidden="true" className={className} style={{ display: 'inline-block', backgroundColor: 'currentColor', mask: 'url("/api/v1/plugins/grok-build-usage/assets/icons/grok.svg") center / contain no-repeat' }} />;
+  return <span aria-hidden="true" className={className} style={{ display: 'inline-block', backgroundColor: 'currentColor', mask: 'url("/api/v1/plugins/grok-usage/assets/icons/grok.svg") center / contain no-repeat' }} />;
 }
 
 export default definePluginApp(app => {

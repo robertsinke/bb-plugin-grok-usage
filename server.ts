@@ -15,7 +15,7 @@ const windowSchema = z.object({
   model: z.null(),
   cost: z.object({ usedUsdCents: z.number().nonnegative(), limitUsdCents: z.number().positive() }).nullable(),
 });
-const base = { plan: z.null(), accountEmail: z.null(), planLabel: z.string().nullable() };
+const base = { plan: z.null(), accountEmail: z.string().nullable(), planLabel: z.string().nullable() };
 const usageSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('ok'), ...base, windows: z.array(windowSchema) }),
   z.object({ status: z.literal('not_installed'), ...base }),
@@ -54,6 +54,7 @@ export type UsageRun = {
 };
 
 const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+const emailPattern = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const planLabel = /^[A-Za-z0-9][A-Za-z0-9 +.-]{0,39}$/;
 const unavailable = (message: string): Usage => ({ status: 'error', ...identity, message });
 
@@ -86,6 +87,20 @@ function costOf(pay: z.infer<typeof reportSchema>['payAsYouGo']) {
   const limitUsdCents = pay.limitCents;
   if (!Number.isInteger(usedUsdCents) || !Number.isInteger(limitUsdCents) || usedUsdCents < 0 || limitUsdCents <= 0) return null;
   return { usedUsdCents, limitUsdCents };
+}
+
+export function parseAccountEmail(run: UsageRun): string | null {
+  const stdout = run.stdout.trim();
+  if (!stdout.startsWith('{')) return null;
+  let json: unknown;
+  try { json = JSON.parse(stdout); } catch { return null; }
+  const parsed = z.object({
+    isAuthenticated: z.boolean().optional(),
+    userInfo: z.object({ email: z.string().optional() }).nullish(),
+  }).safeParse(json);
+  if (!parsed.success || parsed.data.isAuthenticated === false) return null;
+  const email = parsed.data.userInfo?.email?.trim() ?? '';
+  return emailPattern.test(email) && email.length <= 254 ? email : null;
 }
 
 export function parseReport(run: UsageRun): Usage {
@@ -145,11 +160,11 @@ async function resolveGrok(): Promise<string | null> {
   return null;
 }
 
-export async function runGrok(): Promise<UsageRun> {
+export async function runGrok(args: string[]): Promise<UsageRun> {
   const bin = await resolveGrok();
   if (!bin) return { stdout: '', stderr: '', code: null, errorCode: 'ENOENT' };
   return await new Promise(resolve => {
-    const child = spawn(bin, ['usage', '--json'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     let size = 0;
@@ -176,7 +191,11 @@ export async function runGrok(): Promise<UsageRun> {
   });
 }
 
-export function start(bb: BbPluginApi, run: () => Promise<UsageRun> = runGrok) {
+export function start(
+  bb: BbPluginApi,
+  run: () => Promise<UsageRun> = () => runGrok(['usage', '--json']),
+  account: () => Promise<UsageRun> = () => runGrok(['whoami', '--format', 'json']),
+) {
   let cached: { usage: Usage; observedAt: number } | null = null;
   bb.rpc.register(contract, {
     'provider-usage.v1.listResources': async () => {
@@ -187,7 +206,9 @@ export function start(bb: BbPluginApi, run: () => Promise<UsageRun> = runGrok) {
     'provider-usage.v1.getResource': async ({ resourceId, refresh }) => {
       if (resourceId !== 'account') throw new Error('Unknown usage resource');
       if (!refresh && cached && Date.now() - cached.observedAt < 300_000) return { accountKey: null, ...cached };
-      const usage = parseReport(await run());
+      const [usageRun, accountRun] = await Promise.all([run(), account()]);
+      const usage = parseReport(usageRun);
+      if (usage.status === 'ok') usage.accountEmail = parseAccountEmail(accountRun);
       if (usage.status === 'ok') { cached = { usage, observedAt: Date.now() }; return { accountKey: null, ...cached }; }
       cached = null;
       return { accountKey: null, observedAt: null, usage };

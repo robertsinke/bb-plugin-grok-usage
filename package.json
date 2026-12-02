@@ -1,15 +1,15 @@
 {
-  "name": "bb-plugin-grok-build-usage",
+  "name": "bb-plugin-grok-usage",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
+  "keywords": ["bb-plugin", "grok", "quota", "plan-limit"],
   "engines": {
     "bb": ">=0.50",
     "bbPluginSdk": ">=0.6.132"
   },
   "bb": {
-    "name": "Grok Build Usage",
-    "description": "Show the Grok Build plan limit in BB Provider usage.",
+    "name": "Grok Build",
+    "description": "Shows the signed-in Grok Build plan limit in Provider usage.",
     "branding": {
       "icon": "./icons/grok.svg",
       "experimental_icons": { "grok": "./icons/grok.svg" }
@@ -19,6 +19,9 @@
     "skills": [
       "skills"
     ]
+  },
+  "bbMarketplace": {
+    "category": "token-usage-and-limits"
   },
   "scripts": {
     "test": "node --experimental-strip-types --test test.ts",
